@@ -62,6 +62,7 @@ jobs:
             endpoints {
               s3  = "http://localhost:4566"
               sts = "http://localhost:4566"
+              kms = "http://localhost:4566"
             }
           }
           EOF
@@ -73,7 +74,8 @@ jobs:
         run: |
           terraform -chdir=samples/terraform apply -auto-approve -input=false \
             -target=aws_s3_bucket.app_data \
-            -target=aws_s3_bucket_acl.app_data_acl
+            -target=aws_s3_bucket_acl.app_data_acl \
+            -target=aws_kms_key.app_key
 
       - name: Show the state before the fix
         run: |
@@ -83,6 +85,9 @@ jobs:
           aws --endpoint-url "$ENDPOINT" s3api get-bucket-versioning --bucket "$BUCKET"
           echo "--- Public access block before:"
           aws --endpoint-url "$ENDPOINT" s3api get-public-access-block --bucket "$BUCKET" || echo "none (expected)"
+          echo "--- Key rotation before:"
+          KEY_ID=$(aws --endpoint-url "$ENDPOINT" kms list-keys --query 'Keys[0].KeyId' --output text)
+          aws --endpoint-url "$ENDPOINT" kms get-key-rotation-status --key-id "$KEY_ID"
 
       - name: Apply the safe fixes
         run: python -m bot.fixer reports/results_json.json --apply
@@ -93,7 +98,8 @@ jobs:
             -target=aws_s3_bucket.app_data \
             -target=aws_s3_bucket_acl.app_data_acl \
             -target=aws_s3_bucket_versioning.app_data_versioning \
-            -target=aws_s3_bucket_public_access_block.app_data_pab
+            -target=aws_s3_bucket_public_access_block.app_data_pab \
+            -target=aws_kms_key.app_key
 
       - name: Verify the fixes worked
         run: |
@@ -108,7 +114,11 @@ jobs:
           BLOCK=$(aws --endpoint-url "$ENDPOINT" s3api get-public-access-block --bucket "$BUCKET" --query PublicAccessBlockConfiguration.BlockPublicAcls --output text)
           echo "Block public ACLs: $BLOCK"
           [ "$BLOCK" = "True" ] || { echo "FAIL: public access block is missing"; exit 1; }
-          echo "All 3 fixes verified in LocalStack."
+          KEY_ID=$(aws --endpoint-url "$ENDPOINT" kms list-keys --query 'Keys[0].KeyId' --output text)
+          ROTATION=$(aws --endpoint-url "$ENDPOINT" kms get-key-rotation-status --key-id "$KEY_ID" --query KeyRotationEnabled --output text)
+          echo "Key rotation: $ROTATION"
+          [ "$ROTATION" = "True" ] || { echo "FAIL: key rotation is not enabled"; exit 1; }
+          echo "All 4 fixes verified in LocalStack."
 
       - name: LocalStack logs (only if something failed)
         if: failure()

@@ -17,10 +17,14 @@ jobs:
         with:
           python-version: "3.12"
 
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
       - name: Install requirements
         run: pip install -r requirements.txt
 
-      - name: Scan with Checkov
+      - name: Scan with Checkov (before the fixes)
         run: checkov -d samples/terraform -o json --output-file-path reports --soft-fail --quiet
 
       - name: Write the human review report
@@ -28,6 +32,18 @@ jobs:
 
       - name: Apply the safe fixes
         run: python -m bot.fixer reports/results_json.json --apply
+
+      - name: Check the fixed file is valid Terraform
+        run: |
+          rm -rf /tmp/tfcheck
+          cp -r samples/terraform /tmp/tfcheck
+          terraform -chdir=/tmp/tfcheck init -backend=false -input=false
+          terraform -chdir=/tmp/tfcheck validate
+
+      - name: Scan again and compare
+        run: |
+          checkov -d samples/terraform -o json --output-file-path reports/after --soft-fail --quiet
+          python -m bot.compare reports/results_json.json reports/after/results_json.json reports/summary.md
 
       - name: Open a pull request
         env:
@@ -37,6 +53,7 @@ jobs:
             echo "No safe fixes to propose."
             exit 0
           fi
+          cat reports/summary.md reports/review-report.md > reports/pr-body.md
           BRANCH="safe-fix/run-${{ github.run_number }}"
           git config user.name "safe-fix-bot"
           git config user.email "safe-fix-bot@users.noreply.github.com"
@@ -48,4 +65,4 @@ jobs:
             --base main \
             --head "$BRANCH" \
             --title "Safe fixes from safe-fix-iac-bot" \
-            --body-file reports/review-report.md
+            --body-file reports/pr-body.md
