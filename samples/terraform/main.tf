@@ -57,3 +57,8 @@ resource "aws_iam_policy" "too_broad" {
     ]
   })
 }
+
+# ---------- KMS: key rotation is off ----------
+resource "aws_kms_key" "app_key" {
+  description = "Sample key without rotation"
+}

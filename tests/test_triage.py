@@ -26,10 +26,10 @@ class TriageTest(unittest.TestCase):
         report = make_report(check_ids, self.tf_file)
         return [r["decision"] for r in triage(report)]
 
-    def test_split_is_3_and_18(self):
+    def test_split_is_4_and_19(self):
         result = self.decisions(RULES)
-        self.assertEqual(result.count(AUTO_FIX), 3)
-        self.assertEqual(result.count(HUMAN_REVIEW), 18)
+        self.assertEqual(result.count(AUTO_FIX), 4)
+        self.assertEqual(result.count(HUMAN_REVIEW), 19)
 
     def test_unknown_check_goes_to_a_person(self):
         self.assertEqual(self.decisions(["CKV_NEW_1"]), [HUMAN_REVIEW])

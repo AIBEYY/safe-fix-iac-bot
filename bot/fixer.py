@@ -69,10 +69,35 @@ def fix_public_acl(text, bucket):
     return text
 
 
+def find_resource(text, resource_type, name):
+    """Return the match for one named resource block, or None."""
+    pattern = re.compile(
+        rf'resource "{resource_type}" "{re.escape(name)}" \{{.*?^\}}',
+        re.DOTALL | re.MULTILINE,
+    )
+    return pattern.search(text)
+
+
+def enable_key_rotation(text, name):
+    match = find_resource(text, "aws_kms_key", name)
+    if not match:
+        return text
+    block = match.group(0)
+    if re.search(r"enable_key_rotation\s*=\s*false", block):
+        new_block = re.sub(r"(enable_key_rotation\s*=\s*)false", r"\1true", block)
+    elif "enable_key_rotation" in block:
+        return text
+    else:
+        new_block = block[:-1].rstrip() + "\n  enable_key_rotation = true\n}"
+    return text[: match.start()] + new_block + text[match.end():]
+
+
+# check ID: (resource type it applies to, fix function)
 FIXES = {
-    "CKV_AWS_21": add_versioning,
-    "CKV_AWS_20": fix_public_acl,
-    "CKV2_AWS_6": add_public_access_block,
+    "CKV_AWS_21": ("aws_s3_bucket", add_versioning),
+    "CKV_AWS_20": ("aws_s3_bucket", fix_public_acl),
+    "CKV2_AWS_6": ("aws_s3_bucket", add_public_access_block),
+    "CKV_AWS_7": ("aws_kms_key", enable_key_rotation),
 }
 
 
@@ -81,10 +106,10 @@ def fix_file(path, findings):
     old = Path(path).read_text(encoding="utf-8")
     new = old
     for finding in findings:
-        fix = FIXES.get(finding["check_id"])
+        entry = FIXES.get(finding["check_id"])
         resource_type, _, name = finding["resource"].partition(".")
-        if fix and resource_type == "aws_s3_bucket":
-            new = fix(new, name)
+        if entry and resource_type == entry[0]:
+            new = entry[1](new, name)
     return old, new
 
 

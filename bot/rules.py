@@ -15,6 +15,10 @@ RULES = {
     "CKV2_AWS_61": (HUMAN_REVIEW, "Someone must decide how long to keep data."),
     "CKV2_AWS_62": (HUMAN_REVIEW, "Notifications need a destination."),
 
+    # KMS key
+    "CKV_AWS_7": (AUTO_FIX, "Key rotation is an in-place setting with no downtime."),
+    "CKV2_AWS_64": (HUMAN_REVIEW, "A person must write the key policy."),
+
     # Security group
     "CKV_AWS_23": (HUMAN_REVIEW, "A person should write the rule description."),
     "CKV_AWS_24": (HUMAN_REVIEW, "The bot cannot know who needs SSH access."),
