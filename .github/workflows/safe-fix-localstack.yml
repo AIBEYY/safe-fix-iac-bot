@@ -1,0 +1,115 @@
+name: safe-fix-localstack
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  localstack-test:
+    runs-on: ubuntu-latest
+    env:
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_DEFAULT_REGION: us-east-1
+      BUCKET: student-project-app-data
+      ENDPOINT: http://localhost:4566
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - name: Install requirements
+        run: pip install -r requirements.txt
+
+      - name: Scan with Checkov (before any change)
+        run: checkov -d samples/terraform -o json --output-file-path reports --soft-fail --quiet
+
+      - name: Start LocalStack
+        env:
+          LOCALSTACK_AUTH_TOKEN: ${{ secrets.LOCALSTACK_AUTH_TOKEN }}
+        run: |
+          docker run -d --name localstack -p 4566:4566 -e LOCALSTACK_AUTH_TOKEN localstack/localstack:latest
+          for i in $(seq 1 30); do
+            if curl -sf "$ENDPOINT/_localstack/health" | grep -q '"s3"'; then
+              echo "LocalStack is ready"
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "LocalStack did not start"
+          docker logs localstack
+          exit 1
+
+      - name: Point Terraform at LocalStack
+        run: |
+          cat > samples/terraform/localstack_override.tf <<'EOF'
+          provider "aws" {
+            region                      = "us-east-1"
+            access_key                  = "test"
+            secret_key                  = "test"
+            skip_credentials_validation = true
+            skip_metadata_api_check     = true
+            skip_requesting_account_id  = true
+            s3_use_path_style           = true
+            endpoints {
+              s3  = "http://localhost:4566"
+              sts = "http://localhost:4566"
+            }
+          }
+          EOF
+
+      - name: Terraform init
+        run: terraform -chdir=samples/terraform init -input=false
+
+      - name: Deploy the insecure version
+        run: |
+          terraform -chdir=samples/terraform apply -auto-approve -input=false \
+            -target=aws_s3_bucket.app_data \
+            -target=aws_s3_bucket_acl.app_data_acl
+
+      - name: Show the state before the fix
+        run: |
+          echo "--- ACL before:"
+          aws --endpoint-url "$ENDPOINT" s3api get-bucket-acl --bucket "$BUCKET"
+          echo "--- Versioning before:"
+          aws --endpoint-url "$ENDPOINT" s3api get-bucket-versioning --bucket "$BUCKET"
+          echo "--- Public access block before:"
+          aws --endpoint-url "$ENDPOINT" s3api get-public-access-block --bucket "$BUCKET" || echo "none (expected)"
+
+      - name: Apply the safe fixes
+        run: python -m bot.fixer reports/results_json.json --apply
+
+      - name: Deploy the fixed version
+        run: |
+          terraform -chdir=samples/terraform apply -auto-approve -input=false \
+            -target=aws_s3_bucket.app_data \
+            -target=aws_s3_bucket_acl.app_data_acl \
+            -target=aws_s3_bucket_versioning.app_data_versioning \
+            -target=aws_s3_bucket_public_access_block.app_data_pab
+
+      - name: Verify the fixes worked
+        run: |
+          echo "--- ACL after:"
+          aws --endpoint-url "$ENDPOINT" s3api get-bucket-acl --bucket "$BUCKET" | tee acl.json
+          if grep -q AllUsers acl.json; then
+            echo "FAIL: bucket is still public"; exit 1
+          fi
+          VERSIONING=$(aws --endpoint-url "$ENDPOINT" s3api get-bucket-versioning --bucket "$BUCKET" --query Status --output text)
+          echo "Versioning: $VERSIONING"
+          [ "$VERSIONING" = "Enabled" ] || { echo "FAIL: versioning is not enabled"; exit 1; }
+          BLOCK=$(aws --endpoint-url "$ENDPOINT" s3api get-public-access-block --bucket "$BUCKET" --query PublicAccessBlockConfiguration.BlockPublicAcls --output text)
+          echo "Block public ACLs: $BLOCK"
+          [ "$BLOCK" = "True" ] || { echo "FAIL: public access block is missing"; exit 1; }
+          echo "All 3 fixes verified in LocalStack."
+
+      - name: LocalStack logs (only if something failed)
+        if: failure()
+        run: docker logs localstack | tail -n 100
