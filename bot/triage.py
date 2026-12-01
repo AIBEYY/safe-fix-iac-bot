@@ -34,6 +34,7 @@ def triage(report):
             {
                 "check_id": check_id,
                 "resource": finding["resource"],
+                "file": finding["file_abs_path"],
                 "decision": decision,
                 "reason": reason,
             }
