@@ -62,3 +62,26 @@ resource "aws_iam_policy" "too_broad" {
 resource "aws_kms_key" "app_key" {
   description = "Sample key without rotation"
 }
+
+# ---------- CloudTrail: log file validation is off ----------
+resource "aws_cloudtrail" "audit" {
+  name           = "audit-trail"
+  s3_bucket_name = aws_s3_bucket.app_data.id
+}
+
+# ---------- DynamoDB: no point-in-time recovery ----------
+resource "aws_dynamodb_table" "orders" {
+  name         = "orders"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "id"
+
+  attribute {
+    name = "id"
+    type = "S"
+  }
+}
+
+# ---------- ECR: no scan on push ----------
+resource "aws_ecr_repository" "app" {
+  name = "app-images"
+}

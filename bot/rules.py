@@ -19,6 +19,22 @@ RULES = {
     "CKV_AWS_7": (AUTO_FIX, "Key rotation is an in-place setting with no downtime."),
     "CKV2_AWS_64": (HUMAN_REVIEW, "A person must write the key policy."),
 
+    # CloudTrail
+    "CKV_AWS_36": (AUTO_FIX, "Log file validation only adds tamper detection."),
+    "CKV_AWS_35": (HUMAN_REVIEW, "A KMS key must be chosen for the logs."),
+    "CKV_AWS_67": (HUMAN_REVIEW, "Covering all regions changes cost and scope."),
+    "CKV_AWS_252": (HUMAN_REVIEW, "An SNS topic must be chosen."),
+    "CKV2_AWS_10": (HUMAN_REVIEW, "CloudWatch Logs needs a log group and a role."),
+
+    # DynamoDB table
+    "CKV_AWS_28": (AUTO_FIX, "Point-in-time recovery is an in-place backup setting, with a small storage cost."),
+    "CKV_AWS_119": (HUMAN_REVIEW, "A KMS key must be chosen."),
+
+    # ECR repository
+    "CKV_AWS_163": (AUTO_FIX, "Scan on push only adds scanning."),
+    "CKV_AWS_51": (HUMAN_REVIEW, "Immutable tags can break workflows that reuse tags."),
+    "CKV_AWS_136": (HUMAN_REVIEW, "A KMS key must be chosen."),
+
     # Security group
     "CKV_AWS_23": (HUMAN_REVIEW, "A person should write the rule description."),
     "CKV_AWS_24": (HUMAN_REVIEW, "The bot cannot know who needs SSH access."),
