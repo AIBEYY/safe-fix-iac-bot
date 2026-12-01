@@ -9,8 +9,8 @@ A small bot that scans Terraform for security problems and decides which ones ar
 3. **Report:** the findings that need a person are written into a readable review report.
 4. **Fix:** for the `auto-fix` findings only, the bot proposes changes to the Terraform file and shows a before/after diff.
 5. **Pull request:** a manual GitHub workflow applies the safe fixes and opens a pull request. The description is the review report.
-6. **Verify:** a LocalStack test deploys the file before and after the fixes and checks the result.
-7. **Automate:** GitHub Actions runs the scan, triage, report and a fixer dry run on every push.
+6. **Verify:** a LocalStack test deploys the S3 resources before and after the fixes and checks the result.
+7. **Automate:** GitHub Actions runs the tests, scan, triage, report and a fixer dry run on every push.
 
 ## The safety rules
 
@@ -23,14 +23,14 @@ A small bot that scans Terraform for security problems and decides which ones ar
 
 ## What it decides on the sample file
 
-The sample in `samples/terraform/main.tf` is insecure on purpose. Checkov finds 21 problems.
+The sample in `samples/terraform/main.tf` is insecure on purpose. Checkov finds 23 problems.
 
 | Decision | Count | Examples |
 |---|---|---|
-| Auto-fix | 3 | S3 versioning, public read ACL, public access block |
-| Human review | 18 | KMS encryption, SSH open to the internet, wildcard IAM permissions |
+| Auto-fix | 4 | S3 versioning, public read ACL, public access block, KMS key rotation |
+| Human review | 19 | KMS encryption, KMS key policy, SSH open to the internet, wildcard IAM permissions |
 
-After the fixes are applied, Checkov reports 18 failed checks, which are exactly the human-review ones.
+After the fixes are applied, Checkov reports 19 failed checks, which are exactly the human-review ones.
 
 ## Project layout
 
@@ -39,11 +39,11 @@ After the fixes are applied, Checkov reports 18 failed checks, which are exactly
 | `bot/rules.py` | Which check IDs are auto-fix or human review, and why |
 | `bot/triage.py` | Reads the Checkov JSON and sorts the findings |
 | `bot/report.py` | Writes the human review report as Markdown |
-| `bot/fixer.py` | Applies the three safe fixes and prints a diff |
+| `bot/fixer.py` | Applies the four safe fixes and prints a diff |
 | `tests/` | Unit tests for triage, the report and the fixer |
 | `.github/workflows/safe-fix.yml` | Runs tests, scan, triage, report and a fixer dry run on every push |
 | `.github/workflows/safe-fix-pr.yml` | Manual button: applies the safe fixes and opens a pull request |
-| `.github/workflows/safe-fix-localstack.yml` | Manual button: deploys to LocalStack before and after the fixes and checks them |
+| `.github/workflows/safe-fix-localstack.yml` | Manual button: deploys the S3 resources to LocalStack before and after the fixes and checks them |
 
 ## Run it locally
 
@@ -64,8 +64,8 @@ Add `--apply` to the fixer command to write the changes to the file.
 
 ## Limits
 
-- Only S3 bucket fixes are automated so far.
+- Fixes cover S3 buckets and KMS key rotation so far.
 - The fixer expects the bucket ACL to be a separate `aws_s3_bucket_acl` resource.
-- The LocalStack test checks the S3 fixes against an AWS emulator, not real AWS. It does not deploy the IAM policy or security group.
+- The LocalStack test checks the S3 fixes against an AWS emulator, not real AWS. It does not deploy the IAM policy, the security group or the KMS key. The KMS fix is covered by unit tests and the Checkov scan.
 - The LocalStack account used here is on a trial that runs to 1 January 2027.
 - This is a learning project, not a production tool.
