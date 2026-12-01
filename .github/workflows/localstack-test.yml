@@ -1,0 +1,95 @@
+name: localstack-test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  AWS_ACCESS_KEY_ID: test
+  AWS_SECRET_ACCESS_KEY: test
+  AWS_DEFAULT_REGION: us-east-1
+
+jobs:
+  deploy-before-and-after:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - name: Install tools
+        run: |
+          pip install -r requirements.txt terraform-local
+          npm install -g @localstack/lstk
+
+      - name: Start LocalStack
+        run: lstk start
+        env:
+          LOCALSTACK_AUTH_TOKEN: ${{ secrets.LOCALSTACK_AUTH_TOKEN }}
+
+      - name: Scan the original sample with Checkov
+        run: checkov -d samples/terraform -o json --output-file-path reports --soft-fail --quiet
+
+      - name: Keep a copy of the insecure original
+        run: cp -r samples/terraform /tmp/before
+
+      - name: Apply the safe fixes
+        run: python -m bot.fixer reports/results_json.json --apply
+
+      - name: Keep a copy of the fixed version
+        run: cp -r samples/terraform /tmp/after
+
+      - name: Deploy the insecure original to LocalStack
+        id: before
+        continue-on-error: true
+        working-directory: /tmp/before
+        run: |
+          tflocal init -input=false
+          tflocal apply -auto-approve -input=false
+
+      - name: Remove the original from LocalStack
+        if: steps.before.outcome != 'skipped'
+        working-directory: /tmp/before
+        run: tflocal destroy -auto-approve -input=false || true
+
+      - name: Deploy the fixed version to LocalStack
+        working-directory: /tmp/after
+        run: |
+          tflocal init -input=false
+          tflocal apply -auto-approve -input=false
+
+      - name: Check that the fixes took effect
+        run: |
+          set -e
+          BUCKET=student-project-app-data
+          EP=http://localhost:4566
+
+          status=$(aws --endpoint-url "$EP" s3api get-bucket-versioning \
+            --bucket "$BUCKET" --query Status --output text)
+          echo "Versioning status: $status"
+          test "$status" = "Enabled"
+
+          aws --endpoint-url "$EP" s3api get-public-access-block \
+            --bucket "$BUCKET" > pab.json
+          cat pab.json
+          jq -e '.PublicAccessBlockConfiguration | all(.[]; . == true)' pab.json
+
+          aws --endpoint-url "$EP" s3api get-bucket-acl \
+            --bucket "$BUCKET" > acl.json
+          cat acl.json
+          jq -e '[.Grants[].Grantee.URI // empty | select(contains("AllUsers"))] | length == 0' acl.json
+
+      - name: Summary
+        if: always()
+        run: |
+          echo "### LocalStack test" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Insecure original deployed: ${{ steps.before.outcome }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Fixed version and checks: ${{ job.status }}" >> "$GITHUB_STEP_SUMMARY"
