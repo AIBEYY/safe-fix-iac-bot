@@ -1,0 +1,51 @@
+name: safe-fix-pr
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  propose-fixes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install requirements
+        run: pip install -r requirements.txt
+
+      - name: Scan with Checkov
+        run: checkov -d samples/terraform -o json --output-file-path reports --soft-fail --quiet
+
+      - name: Write the human review report
+        run: python -m bot.report reports/results_json.json
+
+      - name: Apply the safe fixes
+        run: python -m bot.fixer reports/results_json.json --apply
+
+      - name: Open a pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet; then
+            echo "No safe fixes to propose."
+            exit 0
+          fi
+          BRANCH="safe-fix/run-${{ github.run_number }}"
+          git config user.name "safe-fix-bot"
+          git config user.email "safe-fix-bot@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          git add samples
+          git commit -m "Apply safe fixes (auto-fix findings only)"
+          git push origin "$BRANCH"
+          gh pr create \
+            --base main \
+            --head "$BRANCH" \
+            --title "Safe fixes from safe-fix-iac-bot" \
+            --body-file reports/review-report.md
