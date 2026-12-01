@@ -11,7 +11,12 @@ from bot.triage import triage
 
 def cell(text):
     """Make text safe to put inside a Markdown table cell."""
-    return str(text).replace("|", "\\|").replace("\n", " ")
+    return (
+        str(text)
+        .replace("|", "\\|")
+        .replace("*", "\\*")
+        .replace("\n", " ")
+    )
 
 
 def build_report(report):
