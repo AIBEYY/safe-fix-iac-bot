@@ -1,0 +1,40 @@
+name: safe-fix
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  scan-and-triage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install requirements
+        run: pip install -r requirements.txt
+
+      - name: Run tests
+        run: python -m unittest discover -s tests -t . -v
+
+      - name: Scan with Checkov
+        run: checkov -d samples/terraform -o json --output-file-path reports --soft-fail --quiet
+
+      - name: Triage the findings
+        run: python -m bot.triage reports/results_json.json
+
+      - name: Show proposed fixes (dry run)
+        run: python -m bot.fixer reports/results_json.json
+
+      - name: Save the Checkov report
+        uses: actions/upload-artifact@v4
+        with:
+          name: checkov-report
+          path: reports/
