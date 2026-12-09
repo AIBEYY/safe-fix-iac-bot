@@ -18,7 +18,7 @@ resource "aws_s3_bucket" "app_data" {
 
 resource "aws_s3_bucket_acl" "app_data_acl" {
   bucket = aws_s3_bucket.app_data.id
-  acl    = "public-read"
+  acl    = "private"
 }
 
 # ---------- Security group: SSH open to the whole internet ----------
@@ -61,12 +61,14 @@ resource "aws_iam_policy" "too_broad" {
 # ---------- KMS: key rotation is off ----------
 resource "aws_kms_key" "app_key" {
   description = "Sample key without rotation"
+  enable_key_rotation = true
 }
 
 # ---------- CloudTrail: log file validation is off ----------
 resource "aws_cloudtrail" "audit" {
   name           = "audit-trail"
   s3_bucket_name = aws_s3_bucket.app_data.id
+  enable_log_file_validation = true
 }
 
 # ---------- DynamoDB: no point-in-time recovery ----------
@@ -79,9 +81,36 @@ resource "aws_dynamodb_table" "orders" {
     name = "id"
     type = "S"
   }
+
+  point_in_time_recovery {
+    enabled = true
+  }
 }
 
 # ---------- ECR: no scan on push ----------
 resource "aws_ecr_repository" "app" {
   name = "app-images"
+
+  image_scanning_configuration {
+    scan_on_push = true
+  }
+}
+
+# Added by safe-fix-iac-bot (CKV2_AWS_6)
+resource "aws_s3_bucket_public_access_block" "app_data_pab" {
+  bucket = aws_s3_bucket.app_data.id
+
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+# Added by safe-fix-iac-bot (CKV_AWS_21)
+resource "aws_s3_bucket_versioning" "app_data_versioning" {
+  bucket = aws_s3_bucket.app_data.id
+
+  versioning_configuration {
+    status = "Enabled"
+  }
 }
